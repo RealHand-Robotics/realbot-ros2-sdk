@@ -48,10 +48,18 @@ def generate_launch_description():
                 output="screen",
                 parameters=[
                     {
-                        "model": model,
-                        "side": side,
-                        "interface_name": interface_name,
-                        "interface_type": interface_type,
+                        # Launch substitutions such as ``interface_name:=0``
+                        # are otherwise parsed as integers by ROS parameter
+                        # YAML.  The hand node's transport identifiers are
+                        # always strings (including libcanbus analyser "0").
+                        "model": ParameterValue(model, value_type=str),
+                        "side": ParameterValue(side, value_type=str),
+                        "interface_name": ParameterValue(
+                            interface_name, value_type=str
+                        ),
+                        "interface_type": ParameterValue(
+                            interface_type, value_type=str
+                        ),
                         "poll_on_start": ParameterValue(
                             poll_on_start, value_type=bool
                         ),
