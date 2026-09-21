@@ -62,6 +62,16 @@ L20LITE_JOINTS = (
     "thumb_yaw",
 )
 
+# L30 order is its native 17-element motor-position vector.  These names are
+# labels only; values must never be normalized to the 0..100 convention used
+# by several older hand models.
+L30_JOINTS = (
+    "thumb_base_flexion", "thumb_tip_flexion", "thumb_side", "thumb_rotation",
+    "ring_side", "ring_tip", "ring_base", "middle_base", "middle_tip",
+    "little_base", "little_tip", "little_side", "middle_side", "index_side",
+    "index_base", "index_tip", "wrist_pitch",
+)
+
 HAND_MODELS: dict[str, HandModelSpec] = {
     "L6": HandModelSpec(name="L6", class_name="L6", joint_names=SIX_DOF_JOINTS),
     "O6": HandModelSpec(name="O6", class_name="O6", joint_names=SIX_DOF_JOINTS),
@@ -70,6 +80,7 @@ HAND_MODELS: dict[str, HandModelSpec] = {
         name="L20lite", class_name="L20lite", joint_names=L20LITE_JOINTS
     ),
     "L25": HandModelSpec(name="L25", class_name="L25", joint_names=L20_LIKE_JOINTS),
+    "L30": HandModelSpec(name="L30", class_name="L30", joint_names=L30_JOINTS),
 }
 
 
@@ -89,7 +100,7 @@ def get_hand_model_spec(model: str) -> HandModelSpec:
 def get_hand_class(model: str) -> type[Any]:
     """Resolve a RealHand Python SDK hand class lazily."""
 
-    from realhand import L6, L20, L20lite, L25, O6
+    from realhand import L6, L20, L20lite, L25, L30, O6
 
     classes: dict[str, type[Any]] = {
         "L6": L6,
@@ -97,5 +108,6 @@ def get_hand_class(model: str) -> type[Any]:
         "L20": L20,
         "L20LITE": L20lite,
         "L25": L25,
+        "L30": L30,
     }
     return classes[normalize_hand_model(model)]

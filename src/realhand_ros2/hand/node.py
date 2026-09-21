@@ -26,6 +26,10 @@ class HandNode(Node):
         self.declare_parameter("interface_name", "can0")
         self.declare_parameter("interface_type", "socketcan")
         self.declare_parameter("connect_on_start", True)
+        # L30 is the only current model with an explicit enable command.  Keep
+        # the established ROS behaviour by enabling it after a successful
+        # connection; set false for a read-only/safety-critical startup.
+        self.declare_parameter("enable_on_start", True)
         self.declare_parameter("state_rate_hz", 30.0)
         self.declare_parameter("fill_missing_fields", True)
         self.declare_parameter("poll_on_start", True)
@@ -62,6 +66,9 @@ class HandNode(Node):
         )
         self.poll_on_start = (
             self.get_parameter("poll_on_start").get_parameter_value().bool_value
+        )
+        self.enable_on_start = (
+            self.get_parameter("enable_on_start").get_parameter_value().bool_value
         )
         self.stream_on_start = (
             self.get_parameter("stream_on_start").get_parameter_value().bool_value
@@ -139,6 +146,10 @@ class HandNode(Node):
             self.get_logger().info(
                 f"Connected {self.model} {self.side} hand on {self.interface_name}"
             )
+            if self.model.upper() == "L30" and self.enable_on_start:
+                self.adapter.enable_motion()
+                self.adapter._read_device_info()
+                self.get_logger().warning("L30 motors enabled on startup")
             if self.adapter.device_info_error is not None:
                 self.get_logger().warning(
                     f"Device info unavailable: {self.adapter.device_info_error}"
@@ -226,6 +237,21 @@ class HandNode(Node):
         if action == "clear_faults":
             self.adapter.clear_faults()
             self._publish_control_status(action, True)
+        elif action == "enable":
+            self.adapter.enable_motion()
+            self.adapter._read_device_info()
+            self._publish_control_status(action, True, motion_enabled=True)
+        elif action == "disable":
+            self.adapter.disable_motion()
+            self.adapter._read_device_info()
+            self._publish_control_status(action, True, motion_enabled=False)
+        elif action == "emergency_stop":
+            self.adapter.emergency_stop()
+            self.adapter._read_device_info()
+            self._publish_control_status(action, True, motion_enabled=False)
+        elif action == "set_torque_limit":
+            self.adapter.set_torque_limits(payload["torque_limits"])
+            self._publish_control_status(action, True)
         elif action == "start_polling":
             intervals = (
                 self._parse_poll_intervals(payload["intervals"])
@@ -256,8 +282,12 @@ class HandNode(Node):
             self.adapter.set_speeds(payload["speeds"])
         if "torques" in payload:
             self.adapter.set_torques(payload["torques"])
+        if "accelerations" in payload:
+            self.adapter.set_accelerations(payload["accelerations"])
         if "angles" in payload:
             self.adapter.set_angles(payload["angles"])
+        if "positions" in payload:
+            self.adapter.set_angles(payload["positions"])
 
     def _publish_state(self) -> None:
         if self.adapter is None:
@@ -282,7 +312,9 @@ class HandNode(Node):
     def _publish_sensor_topics(
         self, snapshot: dict[str, Any], force_sensor: Any
     ) -> None:
-        self._publish_optional_json(self.angle_pub, snapshot.get("angle"))
+        self._publish_optional_json(
+            self.angle_pub, snapshot.get("angle") or snapshot.get("position")
+        )
         self._publish_optional_json(self.speed_pub, snapshot.get("speed"))
         self._publish_optional_json(self.torque_pub, snapshot.get("torque"))
         self._publish_optional_json(self.acceleration_pub, snapshot.get("acceleration"))
@@ -367,6 +399,7 @@ class HandNode(Node):
 
         publisher = {
             "AngleEvent": self.angle_pub,
+            "PositionEvent": self.angle_pub,
             "SpeedEvent": self.speed_pub,
             "TorqueEvent": self.torque_pub,
             "AccelerationEvent": self.acceleration_pub,

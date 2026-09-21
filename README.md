@@ -33,6 +33,7 @@ Hands:
 - `L20`
 - `L20lite`
 - `L25`
+- `L30` (native 17-joint positions through the vendor `libcanbus` CANFD analyser)
 
 Arms:
 
@@ -197,6 +198,47 @@ On Ubuntu 24.04, add `--break-system-packages --ignore-installed` to these
 
 ## Hand Node
 
+### L30 with the metal CANFD analyser
+
+L30 is supported by the hand node through the Python SDK's `libcanbus`
+transport; it is not a SocketCAN `can0` device. Install the vendor
+`libcanbus(ubuntu22).tar` and its udev rule as described in the Python SDK
+README before launching ROS 2. The same Python SDK installation used by this
+package must include L30 support.
+
+Launch an L30 on analyser index `0`:
+
+```bash
+ros2 launch realhand_ros2 hand.launch.py \
+  model:=L30 side:=left interface_type:=libcanbus interface_name:=0
+```
+
+The L30 node enables motors after connecting by default, matching the normal
+hand-node startup behaviour. For read-only startup, add `enable_on_start:=false`.
+L30 uses its exact native 17-element integer position vector: do not send
+normalized 0–100 values unless they are known safe native values for that joint.
+`JointState.velocity` is native speed (0–150), and `JointState.effort` is
+commanded motor current—not measured physical torque. Use the separate JSON
+torque-limit action for the L30 firmware torque threshold.
+
+For example, after checking the work area, explicitly enable or disable L30:
+
+```bash
+ros2 topic pub --once /realhand/left/hand/command_json std_msgs/msg/String \
+"{data: '{\"action\": \"enable\"}'}"
+
+ros2 topic pub --once /realhand/left/hand/command_json std_msgs/msg/String \
+"{data: '{\"action\": \"disable\"}'}"
+```
+
+Set L30 torque limits using native protocol units (0–1000, where one unit is
+0.1%):
+
+```bash
+ros2 topic pub --once /realhand/left/hand/command_json std_msgs/msg/String \
+"{data: '{\"action\": \"set_torque_limit\", \"torque_limits\": [850,850,850,850,850,850,850,850,850,850,850,850,850,850,850,850,850]}'}"
+```
+
 Launch one hand:
 
 ```bash
@@ -228,7 +270,7 @@ Topics for `side:=left`:
 - Publish: `/realhand/left/hand/force_sensor` (`std_msgs/msg/String`, JSON)
 - Publish: `/realhand/left/hand/fault` (`std_msgs/msg/String`, JSON, models that expose it)
 
-JointState command fields:
+JointState command fields for L6, O6, L20, L20lite, and L25:
 
 - `position`: target angles, in Python SDK order, range `0..100`
 - `velocity`: target speeds, range `0..100`
@@ -256,6 +298,7 @@ Python SDK GUI: angle at 30 Hz, force sensor at 15 Hz, torque at 5 Hz, speed at
 Use `/realhand/right/...` instead of `/realhand/left/...` when the node is launched
 with `side:=right`. Command array lengths must match the selected model:
 `L6`/`O6` use 6 values, `L20lite` uses 10 values, and `L20`/`L25` use 16 values.
+L30 uses 17 native integer values.
 
 Hand topic examples:
 

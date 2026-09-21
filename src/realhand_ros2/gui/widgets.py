@@ -340,6 +340,9 @@ class AutoDetectWorker(QtCore.QObject):
                 interface_type=self.interface_type,
                 bitrate=self.bitrate,
                 setup_can=self.setup_can,
+                # The L30 node is supported, but its native position ranges
+                # need dedicated GUI controls rather than these 0..100 sliders.
+                include_l30=False,
             )
         except Exception as exc:
             self.failed.emit(str(exc))

@@ -299,6 +299,7 @@ def autodetect_hands(
     bitrate: int = DEFAULT_CAN_BITRATE,
     setup_can: bool = True,
     interfaces: tuple[str, ...] = CAN_PROBE_INTERFACES,
+    include_l30: bool = True,
 ) -> tuple[list[DetectedHand], list[str]]:
     detected: list[DetectedHand] = []
     messages: list[str] = []
@@ -323,4 +324,65 @@ def autodetect_hands(
             seen.add(key)
             detected.append(hand)
 
+    if not include_l30:
+        return detected, messages
+
+    # L30 connected through the vendor metal CANFD analyser is not a
+    # SocketCAN device and does not answer the standard serial-number query.
+    # Constructing L30 only performs its protocol/side handshake: the Python
+    # SDK explicitly disables the vendor's historical enable-on-connect path.
+    detected_l30, l30_messages = detect_l30_libcanbus()
+    messages.extend(l30_messages)
+    for hand in detected_l30:
+        key = (hand.interface, hand.side, hand.serial_number)
+        if key not in seen:
+            seen.add(key)
+            detected.append(hand)
+
+    return detected, messages
+
+
+def detect_l30_libcanbus(
+    device_ids: tuple[int, ...] = (0,),
+) -> tuple[list[DetectedHand], list[str]]:
+    """Safely probe vendor CANFD analysers for one L30 per device index."""
+
+    try:
+        from realhand import L30
+    except Exception as exc:
+        return [], [f"libcanbus: L30 support unavailable ({exc})"]
+
+    detected: list[DetectedHand] = []
+    messages: list[str] = []
+    for device_id in device_ids:
+        for side in ("right", "left"):
+            hand = None
+            try:
+                hand = L30(side=side, canfd_id=device_id, interface_type="libcanbus")
+                info = hand.info.get()
+                serial = str(info.serial_number or "unknown")
+                detected.append(
+                    DetectedHand(
+                        interface=str(device_id),
+                        interface_type="libcanbus",
+                        model="L30",
+                        side=side,
+                        serial_number=serial,
+                        arbitration_side=side,
+                    )
+                )
+                messages.append(
+                    f"libcanbus/{device_id}: detected {side} L30 (serial {serial})"
+                )
+                break
+            except Exception as exc:
+                messages.append(
+                    f"libcanbus/{device_id}: no {side} L30 response ({exc})"
+                )
+            finally:
+                if hand is not None:
+                    try:
+                        hand.close()
+                    except Exception:
+                        pass
     return detected, messages

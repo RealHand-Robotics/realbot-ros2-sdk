@@ -17,11 +17,13 @@ EVENT_MODULES = {
     "L20lite": "realhand.hand.l20lite.events",
     "L20": "realhand.hand.l20.events",
     "L25": "realhand.hand.l25.events",
+    "L30": "realhand.hand.l30.events",
 }
 
 # Matches the Python SDK GUI's default sensor/control polling rates.
 POLL_INTERVALS_BY_NAME = {
     "angle": 1 / 30,
+    "position": 1 / 20,
     "force_sensor": 1 / 15,
     "torque": 0.20,
     "speed": 0.50,
@@ -55,11 +57,29 @@ class HandAdapter:
         self._polling_active = False
         self._poll_intervals_by_name: dict[str, float] = {}
         hand_class = get_hand_class(self.spec.name)
-        self._hand = hand_class(
-            side=side,
-            interface_name=interface_name,
-            interface_type=interface_type,
-        )
+        if self.spec.name == "L30":
+            if interface_type == "libcanbus":
+                try:
+                    canfd_id = int(interface_name)
+                except ValueError as exc:
+                    raise ValueError(
+                        "L30 libcanbus interface_name must be a CANFD analyser index, such as '0'"
+                    ) from exc
+                self._hand = hand_class(
+                    side=side, canfd_id=canfd_id, interface_type="libcanbus"
+                )
+            else:
+                self._hand = hand_class(
+                    side=side,
+                    interface_name=interface_name,
+                    interface_type=interface_type,
+                )
+        else:
+            self._hand = hand_class(
+                side=side,
+                interface_name=interface_name,
+                interface_type=interface_type,
+            )
         self._read_device_info()
         if poll_on_start:
             self.start_supported_polling(poll_intervals)
@@ -77,21 +97,88 @@ class HandAdapter:
 
     def set_angles(self, values: Iterable[float]) -> None:
         with self._control_lock:
-            self._hand.angle.set_angles(list(values))
+            if self.spec.name == "L30":
+                self._hand.position.set(self._native_l30_values("positions", values))
+            else:
+                self._hand.angle.set_angles(list(values))
 
     def set_speeds(self, values: Iterable[float]) -> None:
         speed = getattr(self._hand, "speed", None)
-        if speed is None or not hasattr(speed, "set_speeds"):
+        if speed is None or (
+            self.spec.name == "L30" and not hasattr(speed, "set")
+        ) or (
+            self.spec.name != "L30" and not hasattr(speed, "set_speeds")
+        ):
             raise RuntimeError(f"{self.spec.name} does not expose speed control")
         with self._control_lock:
-            speed.set_speeds(list(values))
+            if self.spec.name == "L30":
+                speed.set(self._native_l30_values("speeds", values))
+            else:
+                speed.set_speeds(list(values))
 
     def set_torques(self, values: Iterable[float]) -> None:
         torque = getattr(self._hand, "torque", None)
-        if torque is None or not hasattr(torque, "set_torques"):
+        if torque is None or (
+            self.spec.name == "L30" and not hasattr(torque, "set_commanded")
+        ) or (
+            self.spec.name != "L30" and not hasattr(torque, "set_torques")
+        ):
             raise RuntimeError(f"{self.spec.name} does not expose torque control")
         with self._control_lock:
-            torque.set_torques(list(values))
+            if self.spec.name == "L30":
+                torque.set_commanded(
+                    self._native_l30_values("commanded currents", values)
+                )
+            else:
+                torque.set_torques(list(values))
+
+    def set_accelerations(self, values: Iterable[float]) -> None:
+        acceleration = getattr(self._hand, "acceleration", None)
+        if acceleration is None or (
+            self.spec.name == "L30" and not hasattr(acceleration, "set")
+        ) or (
+            self.spec.name != "L30" and not hasattr(acceleration, "set_accelerations")
+        ):
+            raise RuntimeError(f"{self.spec.name} does not expose acceleration control")
+        with self._control_lock:
+            if self.spec.name == "L30":
+                acceleration.set(self._native_l30_values("accelerations", values))
+            else:
+                acceleration.set_accelerations(list(values))
+
+    def set_torque_limits(self, values: Iterable[float]) -> None:
+        if self.spec.name != "L30":
+            raise RuntimeError(
+                f"{self.spec.name} does not expose a separate torque limit"
+            )
+        with self._control_lock:
+            self._hand.torque_limit.set(
+                self._native_l30_values("torque limits", values)
+            )
+
+    def enable_motion(self) -> None:
+        if self.spec.name != "L30":
+            raise RuntimeError(f"{self.spec.name} does not require explicit motor enable")
+        with self._control_lock:
+            self._hand.enable_all()
+
+    def disable_motion(self) -> None:
+        if self.spec.name != "L30":
+            raise RuntimeError(f"{self.spec.name} does not expose explicit motor disable")
+        with self._control_lock:
+            self._hand.disable_all()
+
+    def emergency_stop(self) -> None:
+        if self.spec.name != "L30":
+            raise RuntimeError(f"{self.spec.name} does not expose this emergency-stop command")
+        with self._control_lock:
+            self._hand.emergency_stop()
+
+    def motion_enabled(self) -> bool | None:
+        """Return the explicit L30 motor-enable state, if applicable."""
+        if self.spec.name != "L30":
+            return None
+        return bool(getattr(self._hand, "_motion_enabled", False))
 
     def clear_faults(self) -> None:
         fault = getattr(self._hand, "fault", None)
@@ -111,6 +198,29 @@ class HandAdapter:
         return self._device_info_unavailable_payload(self._device_info_error)
 
     def _read_device_info(self) -> None:
+        if self.spec.name == "L30":
+            try:
+                info = self._hand.info.get()
+            except Exception as exc:
+                self._device_info_error = str(exc)
+                self._device_info_payload = None
+                return
+            self._device_info_error = None
+            self._device_info_payload = {
+                "available": True,
+                "model": self.spec.name,
+                "side": self.side,
+                "interface_name": self.interface_name,
+                "interface_type": self.interface_type,
+                "serial_number": str(info.serial_number or ""),
+                "firmware_version": str(info.software_version or ""),
+                "mechanical_version": str(info.mechanical_version or ""),
+                "pcb_version": str(info.hardware_version or ""),
+                "protocol_version": self._hand.protocol_version,
+                "motion_enabled": self.motion_enabled(),
+                "timestamp": time.time(),
+            }
+            return
         version = getattr(self._hand, "version", None)
         get_device_info = getattr(version, "get_device_info", None)
         if not callable(get_device_info):
@@ -210,6 +320,8 @@ class HandAdapter:
         normalized: dict[str, float] = {}
         for raw_name, raw_interval in raw.items():
             name = "force_sensor" if raw_name == "touch" else str(raw_name)
+            if self.spec.name == "L30" and name == "angle":
+                name = "position"
             source = sources_by_name.get(name)
             if source is None:
                 if strict:
@@ -226,7 +338,12 @@ class HandAdapter:
         """Return latest angle, speed, and torque snapshots."""
 
         snapshot = self._hand.get_snapshot()
-        positions = self._extract_vector(getattr(snapshot, "angle", None), "angles")
+        if self.spec.name == "L30":
+            positions = self._extract_vector(
+                getattr(snapshot, "position", None), "positions"
+            )
+        else:
+            positions = self._extract_vector(getattr(snapshot, "angle", None), "angles")
         velocities = self._extract_vector(getattr(snapshot, "speed", None), "speeds")
         efforts = self._extract_vector(getattr(snapshot, "torque", None), "torques")
         return positions, velocities, efforts
@@ -236,6 +353,8 @@ class HandAdapter:
 
     def sensor_snapshot_payload(self, sensor: str) -> Any:
         name = self._normalize_sensor_name(sensor)
+        if self.spec.name == "L30" and name == "angle":
+            name = "position"
         if name in ("all", "snapshot"):
             return self.snapshot_payload()
         target = getattr(self._hand, name, None)
@@ -252,6 +371,15 @@ class HandAdapter:
         pause_polling: bool = True,
     ) -> Any:
         name = self._normalize_sensor_name(sensor)
+        if self.spec.name == "L30":
+            if name == "angle":
+                name = "position"
+            target = getattr(self._hand, name, None)
+            get = getattr(target, "get", None)
+            if not callable(get):
+                raise RuntimeError(f"L30 does not expose {name}.get")
+            with self._control_lock:
+                return self._to_jsonable(get())
         target = getattr(self._hand, name, None)
         get_blocking = getattr(target, "get_blocking", None)
         if not callable(get_blocking):
@@ -272,6 +400,12 @@ class HandAdapter:
         force_sensor = getattr(self._hand, "force_sensor", None)
         if force_sensor is None:
             return None
+
+        if self.spec.name == "L30":
+            try:
+                return self._to_jsonable(force_sensor.get())
+            except Exception:
+                return None
 
         get_snapshot = getattr(force_sensor, "get_snapshot", None)
         if callable(get_snapshot):
@@ -314,6 +448,21 @@ class HandAdapter:
         if name == "touch":
             return "force_sensor"
         return name
+
+    def _native_l30_values(self, label: str, values: Iterable[float]) -> list[int]:
+        result = []
+        for index, value in enumerate(values):
+            numeric = float(value)
+            if not numeric.is_integer():
+                raise ValueError(
+                    f"L30 {label}[{index}] must be an integer native device value"
+                )
+            result.append(int(numeric))
+        if len(result) != self.spec.joint_count:
+            raise ValueError(
+                f"L30 {label} must contain exactly {self.spec.joint_count} values"
+            )
+        return result
 
     @staticmethod
     def _extract_vector(data: Any, field_name: str) -> list[float] | None:

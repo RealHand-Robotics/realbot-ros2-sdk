@@ -23,6 +23,7 @@ def generate_launch_description():
     interface_name = LaunchConfiguration("interface_name")
     interface_type = LaunchConfiguration("interface_type")
     poll_on_start = LaunchConfiguration("poll_on_start")
+    enable_on_start = LaunchConfiguration("enable_on_start")
     stream_on_start = LaunchConfiguration("stream_on_start")
     stream_queue_size = LaunchConfiguration("stream_queue_size")
     poll_intervals_json = LaunchConfiguration("poll_intervals_json")
@@ -34,6 +35,7 @@ def generate_launch_description():
             DeclareLaunchArgument("interface_name", default_value="can0"),
             DeclareLaunchArgument("interface_type", default_value="socketcan"),
             DeclareLaunchArgument("poll_on_start", default_value="true"),
+            DeclareLaunchArgument("enable_on_start", default_value="true"),
             DeclareLaunchArgument("stream_on_start", default_value="true"),
             DeclareLaunchArgument("stream_queue_size", default_value="300"),
             DeclareLaunchArgument(
@@ -52,6 +54,9 @@ def generate_launch_description():
                         "interface_type": interface_type,
                         "poll_on_start": ParameterValue(
                             poll_on_start, value_type=bool
+                        ),
+                        "enable_on_start": ParameterValue(
+                            enable_on_start, value_type=bool
                         ),
                         "stream_on_start": ParameterValue(
                             stream_on_start, value_type=bool
