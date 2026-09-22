@@ -1,4 +1,4 @@
-# RealHand ROS2 SDK
+# RealBot ROS2 SDK
 
 The package does not vendor hardware drivers. It imports the Python SDK package `realhand` and exposes its hand and arm classes through ROS2 nodes.
 
