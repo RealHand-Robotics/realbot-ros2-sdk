@@ -201,10 +201,17 @@ On Ubuntu 24.04, add `--break-system-packages --ignore-installed` to these
 ### L30 with the metal CANFD analyser
 
 L30 is supported by the hand node through the Python SDK's `libcanbus`
-transport; it is not a SocketCAN `can0` device. Install the vendor
-`libcanbus(ubuntu22).tar` and its udev rule as described in the Python SDK
-README before launching ROS 2. The same Python SDK installation used by this
-package must include L30 support.
+transport; it is not a SocketCAN `can0` device. After installing the Python
+SDK with L30 support, install the bundled CANFD analyser library and udev rule
+once on the host:
+
+```bash
+realhand-install-l30-canfd
+```
+
+The command requires administrator approval and must run on the host, not
+inside a container. The same Python SDK installation used by this package must
+include L30 support.
 
 Launch an L30 on analyser index `0`:
 
