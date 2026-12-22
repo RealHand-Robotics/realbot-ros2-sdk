@@ -13,6 +13,7 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 
 from realhand_ros2.hand.adapter import HandAdapter
+from realhand_ros2.hand.o30 import raw_values
 
 
 class HandNode(Node):
@@ -182,7 +183,9 @@ class HandNode(Node):
         self.create_timer(period, self._publish_state)
         self.create_timer(1.0, self._publish_device_info)
         self._publish_device_info()
-        if self.stream_on_start:
+        if self.stream_on_start and (
+            self.adapter is None or self.adapter.model.name != "O30"
+        ):
             self._start_sensor_stream(publish_status=False)
 
     def _topic_param(self, name: str, fallback: str) -> str:
@@ -211,6 +214,15 @@ class HandNode(Node):
             self.get_logger().warning("Ignoring hand command; hardware is not connected")
             return
         try:
+            if self.adapter.model.name == "O30":
+                if msg.effort:
+                    raise ValueError("O30 does not accept effort commands")
+                if msg.name and tuple(msg.name) != self.adapter.model.joint_names:
+                    raise ValueError("O30 JointState names must match SDK joint order")
+                if msg.position:
+                    raw_values(msg.position)
+                if msg.velocity:
+                    raw_values(msg.velocity)
             if msg.velocity:
                 self.adapter.set_speeds(msg.velocity)
             if msg.effort:
@@ -234,6 +246,16 @@ class HandNode(Node):
         if self.adapter is None:
             return
         action = payload.get("action")
+        if self.adapter.model.name == "O30":
+            if any(
+                key in payload for key in ("torques", "accelerations", "torque_limits")
+            ):
+                raise ValueError("O30 does not accept torque or acceleration commands")
+            if "angles" in payload and "positions" in payload:
+                raise ValueError("Specify only one O30 position field")
+            for key in ("angles", "positions", "speeds"):
+                if key in payload:
+                    raw_values(payload[key])
         if action == "clear_faults":
             self.adapter.clear_faults()
             self._publish_control_status(action, True)
@@ -297,9 +319,14 @@ class HandNode(Node):
             msg = JointState()
             msg.header.stamp = self.get_clock().now().to_msg()
             msg.name = list(self.adapter.model.joint_names)
-            msg.position = self._field_or_default(positions)
-            msg.velocity = self._field_or_default(velocities)
-            msg.effort = self._field_or_default(efforts)
+            if self.adapter.model.name == "O30":
+                msg.position = positions or []
+                msg.velocity = velocities or []
+                msg.effort = []
+            else:
+                msg.position = self._field_or_default(positions)
+                msg.velocity = self._field_or_default(velocities)
+                msg.effort = self._field_or_default(efforts)
             self.state_pub.publish(msg)
 
             snapshot = self.adapter.snapshot_payload()

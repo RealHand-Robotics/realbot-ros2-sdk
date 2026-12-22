@@ -69,12 +69,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--positions",
         type=parse_csv_floats,
-        help="Comma-separated hand positions in the 0..100 range.",
+        help="Comma-separated hand positions (O30 uses raw integers in 0..255).",
     )
     parser.add_argument(
         "--velocities",
         type=parse_csv_floats,
-        help="Comma-separated hand speeds in the 0..100 range.",
+        help="Comma-separated hand speeds (O30 uses raw integers in 0..255).",
     )
     parser.add_argument(
         "--torques",
@@ -96,6 +96,8 @@ def main() -> None:
     joint_count = len(spec.joint_names)
 
     positions = args.positions
+    if spec.name == "O30" and (args.open or args.close or args.torques is not None):
+        raise SystemExit("O30 requires explicit joint targets and does not accept torque commands")
     if args.open and args.close:
         raise SystemExit("choose only one of --open or --close")
     if args.open:

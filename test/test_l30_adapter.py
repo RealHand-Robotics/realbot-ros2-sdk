@@ -31,6 +31,7 @@ class _FakeL30:
 def _adapter() -> HandAdapter:
     adapter = object.__new__(HandAdapter)
     adapter.spec = get_hand_model_spec("L30")
+    adapter._o30 = None
     adapter._hand = _FakeL30()
     adapter._control_lock = threading.RLock()
     return adapter

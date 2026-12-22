@@ -9,6 +9,7 @@ from dataclasses import asdict, is_dataclass
 from typing import Any, Iterable
 
 from realhand_ros2.hand.model import HandModelSpec, get_hand_class, get_hand_model_spec
+from realhand_ros2.hand.o30 import O30Bridge, SENSORS
 
 
 EVENT_MODULES = {
@@ -56,6 +57,18 @@ class HandAdapter:
         self._control_lock = threading.RLock()
         self._polling_active = False
         self._poll_intervals_by_name: dict[str, float] = {}
+        self._o30: O30Bridge | None = None
+        if self.spec.name == "O30":
+            self._o30 = O30Bridge(side, interface_name, interface_type)
+            self._hand = self._o30.hand
+            try:
+                self._read_device_info()
+                if poll_on_start:
+                    self.start_supported_polling(poll_intervals)
+            except BaseException:
+                self._o30.close()
+                raise
+            return
         hand_class = get_hand_class(self.spec.name)
         if self.spec.name == "L30":
             if interface_type == "libcanbus":
@@ -97,12 +110,18 @@ class HandAdapter:
 
     def set_angles(self, values: Iterable[float]) -> None:
         with self._control_lock:
-            if self.spec.name == "L30":
+            if self._o30 is not None:
+                self._o30.set_angles(values)
+            elif self.spec.name == "L30":
                 self._hand.position.set(self._native_l30_values("positions", values))
             else:
                 self._hand.angle.set_angles(list(values))
 
     def set_speeds(self, values: Iterable[float]) -> None:
+        if self._o30 is not None:
+            with self._control_lock:
+                self._o30.set_speeds(values)
+            return
         speed = getattr(self._hand, "speed", None)
         if speed is None or (
             self.spec.name == "L30" and not hasattr(speed, "set")
@@ -181,6 +200,10 @@ class HandAdapter:
         return bool(getattr(self._hand, "_motion_enabled", False))
 
     def clear_faults(self) -> None:
+        if self._o30 is not None:
+            with self._control_lock:
+                self._o30.clear_faults()
+            return
         fault = getattr(self._hand, "fault", None)
         clear_faults = getattr(fault, "clear_faults", None)
         if not callable(clear_faults):
@@ -198,6 +221,16 @@ class HandAdapter:
         return self._device_info_unavailable_payload(self._device_info_error)
 
     def _read_device_info(self) -> None:
+        if self._o30 is not None:
+            info = self._o30.info()
+            self._device_info_payload = {
+                **info,
+                "available": True,
+                "interface_name": self.interface_name,
+                "interface_type": self.interface_type,
+                "timestamp": time.time(),
+            }
+            return
         if self.spec.name == "L30":
             try:
                 info = self._hand.info.get()
@@ -268,6 +301,8 @@ class HandAdapter:
         }
 
     def supported_sensor_names(self) -> list[str]:
+        if self._o30 is not None:
+            return list(SENSORS)
         sensor_source = self._sensor_source_enum()
         return [source.value for source in sensor_source]
 
@@ -284,6 +319,17 @@ class HandAdapter:
         *,
         strict: bool = False,
     ) -> dict[str, float]:
+        if self._o30 is not None:
+            with self._control_lock:
+                intervals = self._o30.start_polling(
+                    intervals_by_name
+                    if intervals_by_name is not None
+                    else POLL_INTERVALS_BY_NAME,
+                    strict=strict,
+                )
+                self._polling_active = True
+                self._poll_intervals_by_name = intervals
+                return dict(intervals)
         start_polling = getattr(self._hand, "start_polling", None)
         if not callable(start_polling):
             raise RuntimeError(f"{self.spec.name} does not expose polling")
@@ -297,7 +343,8 @@ class HandAdapter:
         return dict(normalized)
 
     def stop_polling(self) -> None:
-        stop_polling = getattr(self._hand, "stop_polling", None)
+        target = self._o30.device if self._o30 is not None else self._hand
+        stop_polling = getattr(target, "stop_polling", None)
         with self._control_lock:
             if callable(stop_polling):
                 stop_polling()
@@ -337,6 +384,13 @@ class HandAdapter:
     def joint_state(self) -> tuple[list[float] | None, list[float] | None, list[float] | None]:
         """Return latest angle, speed, and torque snapshots."""
 
+        if self._o30 is not None:
+            snapshot = self._o30.device.get_snapshot()
+            return (
+                self._extract_vector(snapshot.angles, "raw"),
+                self._extract_vector(snapshot.measured_speeds, "raw"),
+                None,
+            )
         snapshot = self._hand.get_snapshot()
         if self.spec.name == "L30":
             positions = self._extract_vector(
@@ -349,10 +403,18 @@ class HandAdapter:
         return positions, velocities, efforts
 
     def snapshot_payload(self) -> dict[str, Any]:
+        if self._o30 is not None:
+            return self._o30.snapshot()
         return self._to_jsonable(self._hand.get_snapshot())
 
     def sensor_snapshot_payload(self, sensor: str) -> Any:
         name = self._normalize_sensor_name(sensor)
+        if self._o30 is not None:
+            if name in ("all", "snapshot"):
+                return self._o30.snapshot()
+            if name not in SENSORS:
+                raise ValueError(f"O30 does not expose {name} snapshots")
+            return self._o30.snapshot().get(name)
         if self.spec.name == "L30" and name == "angle":
             name = "position"
         if name in ("all", "snapshot"):
@@ -371,6 +433,9 @@ class HandAdapter:
         pause_polling: bool = True,
     ) -> Any:
         name = self._normalize_sensor_name(sensor)
+        if self._o30 is not None:
+            with self._control_lock:
+                return self._o30.read(name, timeout_ms)
         if self.spec.name == "L30":
             if name == "angle":
                 name = "position"

@@ -34,6 +34,7 @@ Hands:
 - `L20lite`
 - `L25`
 - `L30` (native 17-joint positions through the vendor `libcanbus` CANFD analyser)
+- `O30` (20 joint positions and speeds through HOP over CAN FD or classic CAN)
 
 Arms:
 
@@ -197,6 +198,26 @@ On Ubuntu 24.04, add `--break-system-packages --ignore-installed` to these
 `python3 -m pip install` commands for a direct system install.
 
 ## Hand Node
+
+### O30
+
+Install the RealHand Python SDK with the O30 extra in the environment used by ROS 2:
+
+```bash
+python3 -m pip install "realhand[o30] @ git+https://github.com/RealHand-Robotics/realbot-python-sdk.git"
+ros2 launch realhand_ros2 hand.launch.py model:=O30 side:=right interface_name:=can0
+ros2 topic echo --once /realhand/right/hand/state
+```
+
+For automated installation, use `bash ./install.sh --with-o30`.
+
+`socketcan` selects CAN FD for O30. Use `interface_type:=socketcan-classic`
+for a device and interface already configured for classic CAN, or
+`interface_type:=libcanbus interface_name:=0` with the vendor CAN FD library.
+Position and speed commands take 20 raw integers in `0..255` in SDK joint order.
+The backend verifies the device identity before accepting commands. See the
+[ROS 2 O30 guide](https://realhand-robotics.github.io/realbot-ros2-sdk-document/#/o30)
+for the topics, readbacks and supported operations.
 
 ### L30 with the metal CANFD analyser
 

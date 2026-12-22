@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from .o30 import O30_JOINTS
+
 
 @dataclass(frozen=True)
 class HandModelSpec:
@@ -81,6 +83,9 @@ HAND_MODELS: dict[str, HandModelSpec] = {
     ),
     "L25": HandModelSpec(name="L25", class_name="L25", joint_names=L20_LIKE_JOINTS),
     "L30": HandModelSpec(name="L30", class_name="L30", joint_names=L30_JOINTS),
+    "O30": HandModelSpec(
+        name="O30", class_name="O30", joint_names=O30_JOINTS, supports_torque=False
+    ),
 }
 
 
@@ -100,14 +105,6 @@ def get_hand_model_spec(model: str) -> HandModelSpec:
 def get_hand_class(model: str) -> type[Any]:
     """Resolve a RealHand Python SDK hand class lazily."""
 
-    from realhand import L6, L20, L20lite, L25, L30, O6
+    import realhand
 
-    classes: dict[str, type[Any]] = {
-        "L6": L6,
-        "O6": O6,
-        "L20": L20,
-        "L20LITE": L20lite,
-        "L25": L25,
-        "L30": L30,
-    }
-    return classes[normalize_hand_model(model)]
+    return getattr(realhand, get_hand_model_spec(model).class_name)

@@ -7,6 +7,9 @@ def test_hand_model_metadata():
     assert get_hand_model_spec("L20lite").joint_count == 10
     assert get_hand_model_spec("L20").joint_count == 16
     assert get_hand_model_spec("L30").joint_count == 17
+    o30 = get_hand_model_spec("O30")
+    assert o30.joint_count == 20
+    assert o30.supports_speed and not o30.supports_torque
 
 
 def test_arm_model_metadata():
