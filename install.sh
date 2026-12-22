@@ -20,7 +20,6 @@ REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_NAME="$(basename -- "${REPO_DIR}")"
 INSTALL_ROS=0
 WITH_ARM=0
-WITH_O30=0
 SKIP_SDK=0
 LOCAL_SDK=""
 WORKSPACE=""
@@ -35,7 +34,7 @@ Installs host dependencies for the RealHand ROS2 SDK.
 Options:
   --install-ros       Install ROS2 ${ROS_DISTRO} if it is missing.
   --with-arm          Install the Python SDK with optional A7 Lite kinetix extras.
-  --with-o30          Install the Python SDK with O30 support.
+  --with-o30          Compatibility option. O30 support is installed by default.
   --local-sdk PATH    Install the Python SDK from a local editable checkout.
   --skip-sdk          Do not install the Python SDK.
   --workspace PATH    Copy this repo into PATH/src and build that workspace.
@@ -69,7 +68,6 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --with-o30)
-            WITH_O30=1
             shift
             ;;
         --local-sdk)
@@ -240,12 +238,8 @@ install_python_sdk() {
     fi
 
     local extras=""
-    if [[ "${WITH_ARM}" -eq 1 && "${WITH_O30}" -eq 1 ]]; then
-        extras="[kinetix,o30]"
-    elif [[ "${WITH_ARM}" -eq 1 ]]; then
+    if [[ "${WITH_ARM}" -eq 1 ]]; then
         extras="[kinetix]"
-    elif [[ "${WITH_O30}" -eq 1 ]]; then
-        extras="[o30]"
     fi
 
     if [[ -n "${LOCAL_SDK}" ]]; then
@@ -254,10 +248,10 @@ install_python_sdk() {
         pip_install -e "${target}"
     elif [[ -n "${extras}" ]]; then
         log "Installing Python SDK with extras ${extras}"
-        pip_install "realhand${extras} @ git+https://github.com/RealHand-Robotics/realbot-python-sdk.git"
+        pip_install --upgrade "realhand${extras} @ git+https://github.com/RealHand-Robotics/realbot-python-sdk.git"
     else
         log "Installing Python SDK"
-        pip_install git+https://github.com/RealHand-Robotics/realbot-python-sdk.git
+        pip_install --upgrade git+https://github.com/RealHand-Robotics/realbot-python-sdk.git
     fi
 }
 

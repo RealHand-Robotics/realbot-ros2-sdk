@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from math import isfinite
 
-# Joint order follows the upstream O30 ROS 2 guide.
+# O30 protocol joint order, also used by the RealHand Python SDK.
 O30_JOINTS = (
     "thumb_rotation",
     "thumb_roll",
@@ -29,7 +29,7 @@ O30_JOINTS = (
     "pinky_tip",
 )
 
-# ROS topic name -> upstream snapshot field, polling rate, active read.
+# ROS topic name -> O30 snapshot field, polling rate, active read.
 SENSORS = {
     "angle": ("angles", "angles_hz", "get_angles"),
     "speed": ("measured_speeds", "speeds_hz", "get_speeds"),
@@ -41,7 +41,7 @@ SENSORS = {
 
 
 def raw_values(values: Iterable[float]) -> tuple[int, ...]:
-    """Convert exact ROS float64 counts to the upstream integer command type."""
+    """Convert exact ROS float64 counts to integer O30 command values."""
     vector = tuple(values)
     if len(vector) != len(O30_JOINTS):
         raise ValueError("O30 requires exactly 20 joint values")
@@ -79,7 +79,7 @@ class O30Bridge:
     def start_polling(
         self, intervals: dict[str, float], *, strict: bool
     ) -> dict[str, float]:
-        from linkerbot_hand import PollingPlan, UnsupportedOperationError
+        from realhand.hand.o30 import PollingPlan, UnsupportedOperationError
 
         rates = {}
         normalized = {}
@@ -145,7 +145,7 @@ class O30Bridge:
 
     @staticmethod
     def _await_ack(handle) -> None:
-        from linkerbot_hand import CommandStage
+        from realhand.hand.o30 import CommandStage
 
         stage = handle.wait(timeout=1.0)
         if stage != CommandStage.ACKNOWLEDGED:

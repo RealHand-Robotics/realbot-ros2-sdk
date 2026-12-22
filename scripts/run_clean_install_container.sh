@@ -3,7 +3,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_ROS2_SDK_HOST_PATH="/home/realhand2/Documents/L30 Integration/ROS2-cloned/realbot-ros2-sdk"
-DEFAULT_L30_VENDOR_SDK_DIR="/home/realhand2/Desktop/New L30 SDK/linkerhand-l30-sdk"
 
 ROS_DISTRO="${ROS_DISTRO:-}"
 IMAGE="${IMAGE:-}"
@@ -12,7 +11,7 @@ WORKSPACE_DIR="${WORKSPACE_DIR:-/workspaces/realhand_ros2_ws}"
 LOCAL_SDK_HOST_PATH="${LOCAL_SDK_HOST_PATH:-}"
 LOCAL_SDK_CONTAINER_PATH="${LOCAL_SDK_CONTAINER_PATH:-/host/realbot-python-sdk}"
 ROS2_SDK_HOST_PATH="${ROS2_SDK_HOST_PATH:-${DEFAULT_ROS2_SDK_HOST_PATH}}"
-L30_VENDOR_SDK_DIR="${L30_VENDOR_SDK_DIR:-${DEFAULT_L30_VENDOR_SDK_DIR}}"
+L30_VENDOR_SDK_DIR="${L30_VENDOR_SDK_DIR:-}"
 ENABLE_X11="${ENABLE_X11:-1}"
 TZ="${TZ:-America/Los_Angeles}"
 
@@ -47,6 +46,15 @@ command -v docker >/dev/null 2>&1 || {
 
 [[ -d "${ROS2_SDK_HOST_PATH}" ]] || {
     printf 'error: ROS2_SDK_HOST_PATH does not exist: %s\n' "${ROS2_SDK_HOST_PATH}" >&2
+    exit 1
+}
+
+if [[ -z "${L30_VENDOR_SDK_DIR}" && -n "${LOCAL_SDK_HOST_PATH}" ]]; then
+    L30_VENDOR_SDK_DIR="${LOCAL_SDK_HOST_PATH}/src/realhand/vendor/l30/metal_canfd_analyzer"
+fi
+
+[[ -n "${L30_VENDOR_SDK_DIR}" ]] || {
+    printf 'error: set L30_VENDOR_SDK_DIR or LOCAL_SDK_HOST_PATH.\n' >&2
     exit 1
 }
 

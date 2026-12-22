@@ -204,12 +204,12 @@ On Ubuntu 24.04, add `--break-system-packages --ignore-installed` to these
 Install the RealHand Python SDK with the O30 extra in the environment used by ROS 2:
 
 ```bash
-python3 -m pip install "realhand[o30] @ git+https://github.com/RealHand-Robotics/realbot-python-sdk.git"
+python3 -m pip install --upgrade "realhand @ git+https://github.com/RealHand-Robotics/realbot-python-sdk.git"
 ros2 launch realhand_ros2 hand.launch.py model:=O30 side:=right interface_name:=can0
 ros2 topic echo --once /realhand/right/hand/state
 ```
 
-For automated installation, use `bash ./install.sh --with-o30`.
+For automated installation, use `bash ./install.sh`.
 
 `socketcan` selects CAN FD for O30. Use `interface_type:=socketcan-classic`
 for a device and interface already configured for classic CAN, or
